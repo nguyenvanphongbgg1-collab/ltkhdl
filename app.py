@@ -151,20 +151,52 @@ st.markdown(
 
 @st.cache_data
 def load_data() -> tuple[pd.DataFrame, str]:
-    """Đọc dữ liệu đã làm sạch hoặc tự động fallback về dữ liệu gốc."""
-    base_dir = Path(__file__).resolve().parent.parent
-    cleaned_path = base_dir / "data" / "superstore_cleaned.csv"
-    raw_path = base_dir / "data" / "Sample - Superstore.csv"
+    """Đọc dữ liệu đã làm sạch hoặc tự động fallback về dữ liệu gốc (tự dò nhiều cấp thư mục)."""
+    script_dir = Path(__file__).resolve().parent
+    cwd = Path.cwd().resolve()
 
-    if cleaned_path.exists():
+    search_dirs = [
+        script_dir / "data",
+        script_dir.parent / "data",
+        script_dir,
+        cwd / "data",
+        cwd,
+    ]
+
+    cleaned_path = None
+    raw_path = None
+    for d in search_dirs:
+        if (d / "superstore_cleaned.csv").exists():
+            cleaned_path = d / "superstore_cleaned.csv"
+            break
+    if cleaned_path is None:
+        for root in (script_dir, cwd):
+            matches = list(root.rglob("superstore_cleaned.csv"))
+            if matches:
+                cleaned_path = matches[0]
+                break
+
+    if cleaned_path is None:
+        for d in search_dirs:
+            if (d / "Sample - Superstore.csv").exists():
+                raw_path = d / "Sample - Superstore.csv"
+                break
+        if raw_path is None:
+            for root in (script_dir, cwd):
+                matches = list(root.rglob("Sample - Superstore.csv"))
+                if matches:
+                    raw_path = matches[0]
+                    break
+
+    if cleaned_path is not None and cleaned_path.exists():
         df = pd.read_csv(cleaned_path, encoding="utf-8-sig")
         df["Order Date"] = pd.to_datetime(df["Order Date"], format="mixed")
         df["Ship Date"] = pd.to_datetime(df["Ship Date"], format="mixed")
         df["Postal Code"] = (
             df["Postal Code"].astype(str).str.replace(r"\.0$", "", regex=True).str.zfill(5)
         )
-        source_note = "data/superstore_cleaned.csv"
-    elif raw_path.exists():
+        source_note = str(cleaned_path.name)
+    elif raw_path is not None and raw_path.exists():
         df = pd.read_csv(raw_path, encoding="latin1")
         df = df.drop_duplicates().reset_index(drop=True)
         df["Order Date"] = pd.to_datetime(df["Order Date"], format="mixed")
@@ -177,10 +209,11 @@ def load_data() -> tuple[pd.DataFrame, str]:
         df["Year_Month"] = df["Order Date"].dt.to_period("M").astype(str)
         df["Profit_Margin"] = np.where(df["Sales"] > 0, (df["Profit"] / df["Sales"]) * 100, 0.0)
         df["Status"] = np.where(df["Profit"] < 0, "Bị lỗ", "Có lãi")
-        source_note = "data/Sample - Superstore.csv (fallback)"
+        source_note = f"{raw_path.name} (fallback)"
     else:
         raise FileNotFoundError(
-            f"Không tìm thấy dữ liệu tại {cleaned_path} hoặc {raw_path}."
+            f"Không tìm thấy superstore_cleaned.csv hoặc Sample - Superstore.csv trong {script_dir} và {cwd}. "
+            "Hãy đảm bảo đã upload thư mục data/ lên GitHub repository."
         )
 
     # Đảm bảo cột Year_Quarter luôn tồn tại phục vụ các biểu đồ động
