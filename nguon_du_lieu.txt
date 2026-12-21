@@ -1,0 +1,46 @@
+================================================================================
+THÔNG TIN NGUỒN DỮ LIỆU - SAMPLE SUPERSTORE DATASET
+================================================================================
+
+1. Nguồn dữ liệu gốc:
+   - Tên tập dữ liệu: Sample - Superstore Dataset (US Superstore Retail Sales)
+   - Nguồn tham khảo Kaggle: https://www.kaggle.com/datasets/vivek468/superstore-dataset-final
+   - Định dạng gốc: CSV (mã hóa latin1)
+   - Quy mô: 9.994 dòng (chi tiết sản phẩm trong đơn hàng) x 21 cột
+   - Phạm vi thời gian: 03/01/2014 – 30/12/2017 (4 năm)
+   - Tổng số đơn hàng duy nhất (Unique Orders): 5.009 đơn hàng
+   - Tổng doanh thu: $2,297,200.86 | Tổng lợi nhuận: $286,397.02 (Biên lợi nhuận: 12.47%)
+
+2. Kiến trúc chuẩn hóa thành 4 bảng quan hệ trong thư mục data/:
+   a) orders_2014_2015.csv (giai đoạn 2014–2015) & orders_2016_2017.csv (giai đoạn 2016–2017):
+      - Row ID: Mã định danh duy nhất của dòng đơn hàng
+      - Order ID: Mã đơn hàng (1 đơn hàng có thể gồm nhiều dòng sản phẩm)
+      - Order Date: Ngày đặt hàng
+      - Ship Date: Ngày giao hàng
+      - Ship Mode: Hình thức vận chuyển (Standard Class, Second Class, First Class, Same Day)
+      - Customer ID: Khóa ngoại liên kết tới bảng customers.csv
+      - Product ID: Khóa ngoại liên kết tới bảng products.xlsx
+      - Country, City, State, Postal Code, Region: Địa điểm giao hàng của từng đơn
+        (Lưu ý: 766/793 khách hàng đặt hàng tại nhiều khu vực khác nhau nên thông tin địa lý
+        được giữ ở bảng đơn hàng để đảm bảo tính chính xác khi thống kê theo Region)
+      - Sales: Doanh thu ($)
+      - Quantity: Số lượng sản phẩm bán ra
+      - Discount: Mức chiết khấu / giảm giá (tỷ lệ 0.0 -> 0.8)
+      - Profit: Lợi nhuận ($)
+
+   b) customers.csv (793 khách hàng duy nhất):
+      - Customer ID: Mã khách hàng (Khóa chính)
+      - Customer Name: Tên khách hàng
+      - Segment: Phân khúc khách hàng (Consumer, Corporate, Home Office)
+
+   c) products.xlsx (1.862 sản phẩm duy nhất theo Product ID):
+      - Product ID: Mã sản phẩm (Khóa chính)
+      - Category: Nhóm danh mục lớn (Furniture, Office Supplies, Technology)
+      - Sub-Category: Danh mục con (17 loại, ví dụ: Phones, Chairs, Tables, Binders...)
+      - Product Name: Tên chi tiết sản phẩm
+
+3. Dữ liệu tổng hợp sau làm sạch (superstore_cleaned.csv):
+   - Kết quả từ việc ghép nối 4 bảng (concat + left merge), chuẩn hóa kiểu ngày tháng,
+     Postal Code 5 ký tự, bổ sung các biến phân tích: Shipping_Days, Profit_Margin, Status,
+     Year, Quarter, Month, Year_Month, Order_Size, Region_Avg_Sales, Diff_From_Region_Avg.
+================================================================================
