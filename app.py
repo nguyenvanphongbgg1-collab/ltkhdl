@@ -1,11 +1,12 @@
 """
 Web Dashboard Tương Tác - Phân Tích Dữ Liệu Bán Hàng Superstore (2014 - 2017)
-Xây dựng bằng Streamlit + Plotly + Pandas + NumPy.
+Xây dựng bằng Streamlit + Plotly + Pandas + NumPy (Sẵn sàng Deploy Streamlit Cloud).
 
 Gồm 2 chế độ điều hướng:
-1. 📊 Phân tích Tổng quan (Executive Overview Dashboard)
-2. ⚡ Trung tâm Mô phỏng Động (Dynamic Models: Animated Charts, Live Streaming,
-   Animated US Choropleth Map, Vectorized NumPy Monte Carlo Simulation)
+1. 📊 Phân tích Tổng quan (Executive Overview Dashboard + Auto Insights + Discount Tiers)
+2. ⚡ Trung tâm Mô phỏng Động (Dynamic Models render đơn lẻ chống lag:
+   Animated Racing/Bubble Charts, Full-Year 2017 Live Streaming, Animated US Map,
+   Seasonal Monte Carlo 2018, Cached Interactive 3D Analytics)
 """
 
 from pathlib import Path
@@ -65,7 +66,7 @@ PLOTLY_CONFIG = {
     "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"],
 }
 
-# Custom CSS chuẩn Modern BI / SaaS Dashboard (hỗ trợ font Inter có dấu tiếng Việt)
+# Custom CSS chuẩn Modern BI / SaaS Dashboard (khóa tương phản sáng, chống mờ chữ khi Dark Mode)
 st.markdown(
     """
     <style>
@@ -73,9 +74,11 @@ st.markdown(
 
     html, body, [class*="css"] {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #0F172A;
     }
     .stApp {
         background-color: #F8FAFC;
+        color: #0F172A;
     }
     .block-container {
         padding-top: 1.4rem;
@@ -106,12 +109,12 @@ st.markdown(
         font-size: 1.6rem;
         font-weight: 800;
         letter-spacing: -0.02em;
-        color: #FFFFFF;
+        color: #FFFFFF !important;
     }
     .hero-sub {
         margin: 0.35rem 0 0 0;
         font-size: 0.92rem;
-        color: #CBD5E1;
+        color: #CBD5E1 !important;
     }
     .hero-badges {
         display: flex;
@@ -126,10 +129,10 @@ st.markdown(
         border-radius: 999px;
         font-size: 0.78rem;
         font-weight: 600;
-        color: #F8FAFC;
+        color: #F8FAFC !important;
     }
 
-    /* Pill-style Mode Switcher */
+    /* Pill-style Mode & Model Switcher */
     div[role="radiogroup"] {
         background: #FFFFFF;
         padding: 0.35rem;
@@ -137,13 +140,15 @@ st.markdown(
         border: 1px solid #E2E8F0;
         box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
         display: inline-flex;
+        flex-wrap: wrap;
         gap: 0.4rem;
     }
     div[role="radiogroup"] label {
         border-radius: 9px !important;
-        padding: 0.45rem 1.05rem !important;
+        padding: 0.42rem 0.95rem !important;
         margin: 0 !important;
         font-weight: 600 !important;
+        color: #0F172A !important;
         transition: all 0.15s ease;
     }
 
@@ -211,7 +216,7 @@ st.markdown(
         margin-top: 0.25rem;
     }
 
-    /* Section & Alert Styling */
+    /* Section, Auto Insights & Alert Styling */
     .section-title {
         font-size: 1.08rem;
         font-weight: 700;
@@ -222,6 +227,25 @@ st.markdown(
         font-size: 0.84rem;
         color: #64748B;
         margin: 0 0 0.8rem 0;
+    }
+    .insight-box {
+        background: linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 100%);
+        border: 1px solid #BFDBFE;
+        border-left: 5px solid #2563EB;
+        border-radius: 12px;
+        padding: 1rem 1.25rem;
+        color: #0F172A;
+        margin-bottom: 0.5rem;
+    }
+    .insight-box ul {
+        margin: 0.45rem 0 0 0;
+        padding-left: 1.2rem;
+    }
+    .insight-box li {
+        margin-bottom: 0.35rem;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        color: #1E293B;
     }
     .alert-box {
         background: #FEF2F2;
@@ -235,7 +259,7 @@ st.markdown(
         margin-bottom: 0.7rem;
     }
 
-    /* Clean Tabs */
+    /* Clean Tabs (dùng cho Top 10 sản phẩm ở Chế độ 1) */
     .stTabs [data-baseweb="tab-list"] {
         gap: 0.5rem;
         background: transparent;
@@ -407,8 +431,135 @@ def render_kpi_card(label: str, value: str, sub: str, pill: str = "", variant: s
 
 
 # ==============================================================================
-# CÁC HÀM XỬ LÝ DỮ LIỆU CHO TRUNG TÂM MÔ PHỎNG ĐỘNG (PURE & TESTABLE)
+# CÁC HÀM XỬ LÝ & TỔNG HỢP DỮ LIỆU (PURE, CACHED & TESTABLE)
 # ==============================================================================
+def build_product_ranking_data(df_sub: pd.DataFrame) -> pd.DataFrame:
+    """
+    Gom nhóm theo Product Name (lấy Category và Sub-Category đầu tiên) để khớp 100%
+    với Notebook phân tích chính, đồng thời xử lý chống trùng nhãn trục Y khi cắt Short_Name.
+    """
+    prod_agg = (
+        df_sub.groupby("Product Name", as_index=False)
+        .agg(
+            Category=("Category", "first"),
+            Sub_Category=("Sub-Category", "first"),
+            Sales=("Sales", "sum"),
+            Profit=("Profit", "sum"),
+            Quantity=("Quantity", "sum"),
+        )
+        .rename(columns={"Sub_Category": "Sub-Category"})
+    )
+
+    base_shorts = [
+        str(name) if len(str(name)) <= 42 else str(name)[:39] + "..."
+        for name in prod_agg["Product Name"]
+    ]
+    counts: dict[str, int] = {}
+    for s in base_shorts:
+        counts[s] = counts.get(s, 0) + 1
+
+    seen: dict[str, int] = {}
+    unique_shorts: list[str] = []
+    for s in base_shorts:
+        if counts[s] > 1:
+            seen[s] = seen.get(s, 0) + 1
+            unique_shorts.append(f"{s} #{seen[s]}")
+        else:
+            unique_shorts.append(s)
+
+    prod_agg["Short_Name"] = unique_shorts
+    return prod_agg
+
+
+def build_discount_tier_summary(df_sub: pd.DataFrame) -> pd.DataFrame:
+    """Tổng hợp Lợi nhuận và Tỷ lệ dòng lỗ (%) theo 4 khung giảm giá chuẩn của Notebook."""
+    tmp = df_sub.copy()
+    tmp["Disc_Tier"] = pd.cut(
+        tmp["Discount"],
+        bins=[-0.01, 0.0, 0.2, 0.4, 1.0],
+        labels=["0% (Không giảm)", "1%–20%", "21%–40%", ">40% (Giảm sâu)"],
+    )
+    tier_df = (
+        tmp.groupby("Disc_Tier", observed=False)
+        .agg(
+            Lines=("Order ID", "count"),
+            Sum_Profit=("Profit", "sum"),
+            Avg_Profit=("Profit", "mean"),
+            Loss_Pct=("Profit", lambda s: float((s < 0).mean() * 100.0) if len(s) > 0 else 0.0),
+        )
+        .reset_index()
+    )
+    tier_df["Disc_Tier"] = tier_df["Disc_Tier"].astype(str)
+    tier_df["Sum_Profit"] = tier_df["Sum_Profit"].fillna(0.0)
+    tier_df["Avg_Profit"] = tier_df["Avg_Profit"].fillna(0.0)
+    tier_df["Loss_Pct"] = tier_df["Loss_Pct"].fillna(0.0)
+    return tier_df
+
+
+def generate_auto_insights(df_sub: pd.DataFrame, prod_agg: pd.DataFrame) -> list[str]:
+    """Sinh 3 nhận xét quản trị tự động khớp 100% với bộ lọc hiện tại."""
+    insights: list[str] = []
+
+    # 1. Khu vực dẫn đầu vs. kém hiệu quả nhất
+    reg_df = (
+        df_sub.groupby("Region", as_index=False)
+        .agg(Sales=("Sales", "sum"), Profit=("Profit", "sum"))
+    )
+    reg_df["Margin"] = np.where(reg_df["Sales"] > 0, reg_df["Profit"] / reg_df["Sales"] * 100.0, 0.0)
+    reg_df = reg_df.sort_values("Profit", ascending=False).reset_index(drop=True)
+    if len(reg_df) >= 2:
+        best_r = reg_df.iloc[0]
+        worst_r = reg_df.iloc[-1]
+        insights.append(
+            f"<b>Hiệu suất Khu vực:</b> <b>{best_r['Region']}</b> dẫn đầu lợi nhuận với "
+            f"<b>${best_r['Profit']:,.2f}</b> (biên LN <b>{best_r['Margin']:.2f}%</b>), trong khi "
+            f"<b>{worst_r['Region']}</b> đạt mức thấp nhất với <b>${worst_r['Profit']:,.2f}</b> "
+            f"(biên LN <b>{worst_r['Margin']:.2f}%</b>)."
+        )
+    elif len(reg_df) == 1:
+        only_r = reg_df.iloc[0]
+        insights.append(
+            f"<b>Hiệu suất Khu vực ({only_r['Region']}):</b> Ghi nhận doanh thu "
+            f"<b>${only_r['Sales']:,.2f}</b> và lợi nhuận ròng <b>${only_r['Profit']:,.2f}</b> "
+            f"(biên LN <b>{only_r['Margin']:.2f}%</b>)."
+        )
+
+    # 2. Sản phẩm lãi cao nhất vs. lỗ nặng nhất
+    if not prod_agg.empty:
+        best_p = prod_agg.nlargest(1, "Profit").iloc[0]
+        loss_p_df = prod_agg[prod_agg["Profit"] < 0]
+        if not loss_p_df.empty:
+            worst_p = loss_p_df.nsmallest(1, "Profit").iloc[0]
+            insights.append(
+                f"<b>Cực trị Sản phẩm:</b> Mặt hàng sinh lời số 1 là <b>{best_p['Product Name']}</b> "
+                f"(<b>+${best_p['Profit']:,.2f}</b>), ngược lại sản phẩm gây lỗ nặng nhất là "
+                f"<b>{worst_p['Product Name']}</b> (<b>-${abs(worst_p['Profit']):,.2f}</b>)."
+            )
+        else:
+            insights.append(
+                f"<b>Cực trị Sản phẩm:</b> Mặt hàng sinh lời số 1 là <b>{best_p['Product Name']}</b> "
+                f"(<b>+${best_p['Profit']:,.2f}</b>); hiện <b>không có sản phẩm nào bị lỗ ròng</b> trong bộ lọc này."
+            )
+
+    # 3. Tổn thất từ các đơn hàng giảm giá > 20%
+    high_disc = df_sub[df_sub["Discount"] > 0.20]
+    high_disc_loss = high_disc[high_disc["Profit"] < 0]
+    if not high_disc_loss.empty:
+        loss_sum = abs(float(high_disc_loss["Profit"].sum()))
+        hd_loss_rate = len(high_disc_loss) / len(high_disc) * 100.0
+        insights.append(
+            f"<b>Tác động Giảm giá sâu (>20%):</b> Phát sinh <b>{len(high_disc_loss):,}/{len(high_disc):,}</b> "
+            f"dòng đơn bị lỗ (tỷ lệ lỗ <b>{hd_loss_rate:.1f}%</b>), làm bốc hơi tổng cộng "
+            f"<b>-${loss_sum:,.2f}</b> lợi nhuận."
+        )
+    else:
+        insights.append(
+            "<b>Tác động Giảm giá sâu (>20%):</b> Không phát sinh dòng đơn hàng nào bị lỗ do chiết khấu vượt 20% trong phạm vi đang lọc."
+        )
+
+    return insights
+
+
 @st.cache_data
 def build_racing_and_bubble_data(df: pd.DataFrame, freq: str = "M") -> pd.DataFrame:
     """
@@ -490,23 +641,104 @@ def build_us_map_data(df: pd.DataFrame, freq: str = "M") -> pd.DataFrame:
     return map_df
 
 
+@st.cache_data
+def build_3d_product_data(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Tổng hợp nhanh & cache 1.862 mã sản phẩm cho Mô hình 3D #1 (không chạy lambda mode lặp lại).
+    Tìm Region phổ biến nhất của từng Product ID bằng phép đếm nhóm vector hóa.
+    """
+    dom_region = (
+        df.groupby(["Product ID", "Region"])
+        .size()
+        .reset_index(name="_cnt")
+        .sort_values(["Product ID", "_cnt", "Region"], ascending=[True, False, True])
+        .drop_duplicates(subset=["Product ID"], keep="first")[["Product ID", "Region"]]
+    )
+    df3d = (
+        df.groupby(["Product ID", "Product Name", "Category", "Sub-Category"], as_index=False)
+        .agg(
+            Sales=("Sales", "sum"),
+            Profit=("Profit", "sum"),
+            Discount=("Discount", "mean"),
+            Quantity=("Quantity", "sum"),
+        )
+        .merge(dom_region, on="Product ID", how="left")
+    )
+    df3d["Region"] = df3d["Region"].fillna("West")
+    df3d["Status"] = np.where(df3d["Profit"] < 0, "Bị lỗ", "Có lãi")
+    df3d["Discount_Pct"] = df3d["Discount"] * 100.0
+    return df3d
+
+
+@st.cache_data
+def build_3d_discount_surface_pivot(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Tạo ma trận 3D Surface Khu vực × Khung giảm giá × Lợi nhuận TB.
+    Giữ nguyên np.nan ở các ô không phát sinh giao dịch (South/West tại 1–10% và 21–30%)
+    để không tạo đỉnh/đáy $0 giả trên mặt phẳng 3D.
+    """
+    tmp = df.copy()
+    tmp["Disc_Bin"] = pd.cut(
+        tmp["Discount"],
+        bins=[-0.01, 0.0, 0.1, 0.2, 0.3, 0.5, 1.0],
+        labels=["0%", "1–10%", "11–20%", "21–30%", "31–50%", ">50%"],
+    )
+    piv = pd.pivot_table(
+        tmp,
+        values="Profit",
+        index="Region",
+        columns="Disc_Bin",
+        aggfunc="mean",
+        observed=False,
+    )
+    return piv
+
+
 def run_monte_carlo(
     df: pd.DataFrame,
     n_sims: int = 1000,
     volatility: float = 1.0,
     target_profit: float = 100_000.0,
+    growth_pct: float = 14.0,
     policy_boost_pct: float = 0.0,
+    seed: int = 42,
 ) -> dict:
-    """Mô phỏng rủi ro Monte Carlo 100% vector hóa bằng NumPy cho 12 tháng năm 2018."""
-    monthly_profit = df.groupby("Year_Month")["Profit"].sum().to_numpy(dtype=float)
-    hist_mean = float(np.mean(monthly_profit))
-    hist_std = float(np.std(monthly_profit, ddof=1)) if len(monthly_profit) > 1 else 1.0
+    """
+    Mô phỏng rủi ro Monte Carlo 100% vector hóa cho 12 tháng năm 2018:
+    - Trích xuất phân bố mùa vụ riêng của từng tháng (Tháng 1 -> Tháng 12) giai đoạn 2014–2017.
+    - Quy đổi lên mức nền lợi nhuận thực tế năm 2017 ($93,439.27).
+    - Kết hợp tốc độ tăng trưởng kỳ vọng 2018 (mặc định +14%) và chính sách áp trần giảm giá.
+    - Sử dụng bộ sinh số ngẫu nhiên hiện đại np.random.default_rng(seed).
+    """
+    ym = (
+        df.groupby(["Year", "Month"])["Profit"]
+        .sum()
+        .unstack("Month")
+        .reindex(columns=list(range(1, 13)), fill_value=0.0)
+        .fillna(0.0)
+        .sort_index()
+    )
 
-    adj_mean = hist_mean * (1.0 + policy_boost_pct / 100.0)
-    adj_std = hist_std * volatility
+    m_mean = ym.mean(axis=0).to_numpy(dtype=float)  # vector (12,) trung bình từng tháng
+    if len(ym) > 1:
+        m_std = ym.std(axis=0, ddof=1).to_numpy(dtype=float)
+    else:
+        m_std = np.abs(m_mean) * 0.25
 
-    np.random.seed(42)
-    sim_monthly = np.random.normal(loc=adj_mean, scale=adj_std, size=(n_sims, 12))
+    base_2017_annual = float(ym.loc[2017].sum()) if 2017 in ym.index else float(ym.iloc[-1].sum())
+    hist_annual_avg = float(m_mean.sum())
+    scale_to_2017 = (base_2017_annual / hist_annual_avg) if hist_annual_avg != 0 else 1.0
+
+    # Trung bình & độ lệch chuẩn từng tháng quy về nền 2017
+    base_2017_monthly_mean = m_mean * scale_to_2017
+    base_2017_monthly_std = m_std * scale_to_2017
+
+    combined_multiplier = (1.0 + growth_pct / 100.0) * (1.0 + policy_boost_pct / 100.0)
+    adj_monthly_mean = base_2017_monthly_mean * combined_multiplier
+    adj_monthly_std = base_2017_monthly_std * volatility
+
+    rng = np.random.default_rng(seed)
+    sim_monthly = rng.normal(loc=adj_monthly_mean, scale=adj_monthly_std, size=(n_sims, 12))
     sim_cum = np.cumsum(sim_monthly, axis=1)
 
     p5, p50, p95 = np.percentile(sim_cum, [5, 50, 95], axis=0)
@@ -514,10 +746,10 @@ def run_monte_carlo(
     prob_hit_target = float(np.mean(final_profits >= target_profit) * 100.0)
 
     return {
-        "hist_mean": hist_mean,
-        "hist_std": hist_std,
-        "adj_mean": adj_mean,
-        "adj_std": adj_std,
+        "base_2017_annual": base_2017_annual,
+        "expected_2018_annual": float(adj_monthly_mean.sum()),
+        "adj_monthly_mean": adj_monthly_mean,
+        "adj_monthly_std": adj_monthly_std,
         "sim_cum": sim_cum,
         "p5": p5,
         "p50": p50,
@@ -539,10 +771,32 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
     categories = sorted(df["Category"].unique().tolist())
     segments = sorted(df["Segment"].unique().tolist())
 
-    sel_years = st.sidebar.multiselect("Năm (Year)", years, default=years)
-    sel_regions = st.sidebar.multiselect("Khu vực (Region)", regions, default=regions)
-    sel_categories = st.sidebar.multiselect("Danh mục (Category)", categories, default=categories)
-    sel_segments = st.sidebar.multiselect("Phân khúc (Segment)", segments, default=segments)
+    # Khởi tạo session_state cho 4 bộ lọc để hỗ trợ nút Reset 1-click
+    if "flt_years" not in st.session_state:
+        st.session_state["flt_years"] = list(years)
+    if "flt_regions" not in st.session_state:
+        st.session_state["flt_regions"] = list(regions)
+    if "flt_categories" not in st.session_state:
+        st.session_state["flt_categories"] = list(categories)
+    if "flt_segments" not in st.session_state:
+        st.session_state["flt_segments"] = list(segments)
+
+    def _reset_overview_filters() -> None:
+        st.session_state["flt_years"] = list(years)
+        st.session_state["flt_regions"] = list(regions)
+        st.session_state["flt_categories"] = list(categories)
+        st.session_state["flt_segments"] = list(segments)
+
+    st.sidebar.button(
+        "🔄 Đặt lại bộ lọc",
+        on_click=_reset_overview_filters,
+        use_container_width=True,
+    )
+
+    sel_years = st.sidebar.multiselect("Năm (Year)", years, key="flt_years")
+    sel_regions = st.sidebar.multiselect("Khu vực (Region)", regions, key="flt_regions")
+    sel_categories = st.sidebar.multiselect("Danh mục (Category)", categories, key="flt_categories")
+    sel_segments = st.sidebar.multiselect("Phân khúc (Segment)", segments, key="flt_segments")
 
     df_filtered = df[
         df["Year"].isin(sel_years)
@@ -555,8 +809,8 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
     st.sidebar.metric("Dòng dữ liệu đang chọn", f"{len(df_filtered):,} / {len(df):,}")
 
     if df_filtered.empty:
-        st.warning("⚠️ Không có dữ liệu phù hợp với bộ lọc hiện tại. Vui lòng chọn thêm giá trị ở Sidebar.")
-        st.stop()
+        st.warning("⚠️ Không có dữ liệu phù hợp với bộ lọc hiện tại. Hãy nhấn **🔄 Đặt lại bộ lọc** hoặc chọn thêm giá trị ở Sidebar.")
+        return
 
     # KPI Row (5 cards)
     total_sales = float(df_filtered["Sales"].sum())
@@ -599,7 +853,7 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
 
     st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
 
-    # Chart 1: Monthly Sales & Profit Trend (inside clean card container)
+    # Chart 1: Monthly Sales & Profit Trend
     with st.container(border=True):
         monthly = (
             df_filtered.groupby("Year_Month", as_index=False)
@@ -619,7 +873,7 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
                 marker=dict(size=5.5),
                 fill="tozeroy",
                 fillcolor="rgba(37, 99, 235, 0.08)",
-                hovertemplate="Doanh thu: <b>$%{y:,.2f}</b><extra></extra>",
+                hovertemplate="Doanh thu: <b>%{y:$,.2f}</b><extra></extra>",
             )
         )
         fig_trend.add_trace(
@@ -630,7 +884,7 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
                 mode="lines+markers",
                 line=dict(color=PALETTE["emerald"], width=2.8),
                 marker=dict(size=5.5),
-                hovertemplate="Lợi nhuận: <b>$%{y:,.2f}</b><extra></extra>",
+                hovertemplate="Lợi nhuận: <b>%{y:$,.2f}</b><extra></extra>",
             )
         )
         apply_chart_theme(fig_trend, "📈 Xu hướng Doanh thu & Lợi nhuận theo Tháng", height=390)
@@ -658,9 +912,10 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
                         marker_color=PALETTE["primary"],
                         marker_line_width=0,
                         text=reg_df["Sales"],
-                        texttemplate="$%{text:,.0f}",
+                        texttemplate="%{text:$,.0f}",
                         textposition="outside",
                         cliponaxis=False,
+                        hovertemplate="<b>%{x}</b><br>Doanh thu: <b>%{y:$,.2f}</b><extra></extra>",
                     ),
                     go.Bar(
                         name="Lợi nhuận",
@@ -669,19 +924,21 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
                         marker_color=PALETTE["emerald"],
                         marker_line_width=0,
                         text=reg_df["Profit"],
-                        texttemplate="$%{text:,.0f}",
+                        texttemplate="%{text:$,.0f}",
                         textposition="outside",
                         cliponaxis=False,
+                        hovertemplate="<b>%{x}</b><br>Lợi nhuận: <b>%{y:$,.2f}</b><extra></extra>",
                     ),
                 ]
             )
             apply_chart_theme(fig_reg, "🌍 Doanh thu & Lợi nhuận theo Khu vực", height=400)
             fig_reg.update_layout(barmode="group", bargap=0.25, bargroupgap=0.08)
             fig_reg.update_xaxes(title_text="")
+            min_reg_y = min(0.0, float(reg_df["Profit"].min()) * 1.25)
             fig_reg.update_yaxes(
                 title_text="USD",
                 tickprefix="$",
-                range=[0, max(float(reg_df["Sales"].max()) * 1.18, 100.0)],
+                range=[min_reg_y, max(float(reg_df["Sales"].max()) * 1.18, 100.0)],
             )
             st.plotly_chart(fig_reg, use_container_width=True, config=PLOTLY_CONFIG)
 
@@ -709,24 +966,21 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
                 legend_top=False,
                 margin=dict(l=65, r=20, t=62, b=45),
             )
-            fig_hm.update_traces(textfont=dict(size=12))
+            fig_hm.update_traces(
+                textfont=dict(size=12),
+                hovertemplate="Khu vực: <b>%{y}</b><br>Danh mục: <b>%{x}</b><br>Lợi nhuận: <b>%{z:$,.2f}</b><extra></extra>",
+            )
             fig_hm.update_coloraxes(colorbar=dict(title="USD", thickness=14, len=0.85))
             fig_hm.update_xaxes(title_text="", showgrid=False)
             fig_hm.update_yaxes(title_text="", showgrid=False)
             st.plotly_chart(fig_hm, use_container_width=True, config=PLOTLY_CONFIG)
 
-    # Row 3: Tabs for Top 10 Products
-    with st.container(border=True):
-        st.markdown('<p class="section-title">🏆 Phân tích Hiệu quả Sản phẩm (Top 10)</p>', unsafe_allow_html=True)
-        st.markdown('<p class="section-desc">Chuyển nhanh giữa 3 góc nhìn: bán chạy nhất, sinh lời tốt nhất và gây lỗ nặng nhất.</p>', unsafe_allow_html=True)
+    # Row 3: Tabs for Top 10 Products (gom theo Product Name đồng bộ 100% với Notebook)
+    prod_agg = build_product_ranking_data(df_filtered)
 
-        prod_agg = (
-            df_filtered.groupby(["Product ID", "Product Name", "Category", "Sub-Category"], as_index=False)
-            .agg(Sales=("Sales", "sum"), Profit=("Profit", "sum"), Quantity=("Quantity", "sum"))
-        )
-        prod_agg["Short_Name"] = prod_agg["Product Name"].apply(
-            lambda x: x if len(str(x)) <= 42 else str(x)[:39] + "..."
-        )
+    with st.container(border=True):
+        st.markdown('<p class="section-title">🏆 Phân tích Hiệu quả Sản phẩm (Top 10 – Đồng bộ chuẩn Notebook)</p>', unsafe_allow_html=True)
+        st.markdown('<p class="section-desc">Tổng hợp theo tên sản phẩm (Product Name): bán chạy nhất, sinh lời tốt nhất và gây lỗ ròng nặng nhất.</p>', unsafe_allow_html=True)
 
         tab1, tab2, tab3 = st.tabs(["💰 Top 10 Doanh thu", "📈 Top 10 Lợi nhuận", "🚨 Top 10 Lỗ nặng nhất"])
 
@@ -739,83 +993,196 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
                 orientation="h",
                 color="Category",
                 color_discrete_map=CATEGORY_COLORS,
-                hover_data={"Product Name": True, "Profit": ":,.2f", "Quantity": True, "Short_Name": False},
+                hover_data={
+                    "Product Name": True,
+                    "Sub-Category": True,
+                    "Sales": ":$,.2f",
+                    "Profit": ":$,.2f",
+                    "Quantity": ":,.0f",
+                    "Short_Name": False,
+                },
                 text="Sales",
             )
-            fig_ts.update_traces(texttemplate="$%{text:,.0f}", textposition="outside", cliponaxis=False)
-            apply_chart_theme(fig_ts, "Top 10 Sản phẩm Doanh thu cao nhất", height=430, margin=dict(l=20, r=70, t=62, b=45))
+            fig_ts.update_traces(texttemplate="%{text:$,.0f}", textposition="outside", cliponaxis=False)
+            apply_chart_theme(fig_ts, "Top 10 Sản phẩm Doanh thu cao nhất", height=430, margin=dict(l=20, r=75, t=62, b=45))
             fig_ts.update_xaxes(title_text="Doanh thu (USD)", tickprefix="$", range=[0, max(float(top_sales["Sales"].max()) * 1.18, 10.0)])
             fig_ts.update_yaxes(title_text="")
             st.plotly_chart(fig_ts, use_container_width=True, config=PLOTLY_CONFIG)
 
         with tab2:
-            top_profit = prod_agg.nlargest(10, "Profit").sort_values("Profit", ascending=True)
-            fig_tp = px.bar(
-                top_profit,
-                x="Profit",
-                y="Short_Name",
-                orientation="h",
-                color="Category",
-                color_discrete_map=CATEGORY_COLORS,
-                hover_data={"Product Name": True, "Sales": ":,.2f", "Quantity": True, "Short_Name": False},
-                text="Profit",
-            )
-            fig_tp.update_traces(texttemplate="$%{text:,.0f}", textposition="outside", cliponaxis=False)
-            apply_chart_theme(fig_tp, "Top 10 Sản phẩm Lợi nhuận cao nhất", height=430, margin=dict(l=20, r=70, t=62, b=45))
-            fig_tp.update_xaxes(title_text="Lợi nhuận (USD)", tickprefix="$", range=[0, max(float(top_profit["Profit"].max()) * 1.18, 10.0)])
-            fig_tp.update_yaxes(title_text="")
-            st.plotly_chart(fig_tp, use_container_width=True, config=PLOTLY_CONFIG)
+            pos_prods = prod_agg[prod_agg["Profit"] > 0]
+            if pos_prods.empty:
+                st.warning("⚠️ Không có sản phẩm nào có lợi nhuận dương trong bộ lọc hiện tại.")
+            else:
+                top_profit = pos_prods.nlargest(10, "Profit").sort_values("Profit", ascending=True)
+                fig_tp = px.bar(
+                    top_profit,
+                    x="Profit",
+                    y="Short_Name",
+                    orientation="h",
+                    color="Category",
+                    color_discrete_map=CATEGORY_COLORS,
+                    hover_data={
+                        "Product Name": True,
+                        "Sub-Category": True,
+                        "Sales": ":$,.2f",
+                        "Profit": ":$,.2f",
+                        "Quantity": ":,.0f",
+                        "Short_Name": False,
+                    },
+                    text="Profit",
+                )
+                fig_tp.update_traces(texttemplate="%{text:$,.0f}", textposition="outside", cliponaxis=False)
+                apply_chart_theme(fig_tp, "Top 10 Sản phẩm Lợi nhuận cao nhất", height=430, margin=dict(l=20, r=75, t=62, b=45))
+                fig_tp.update_xaxes(title_text="Lợi nhuận (USD)", tickprefix="$", range=[0, max(float(top_profit["Profit"].max()) * 1.18, 10.0)])
+                fig_tp.update_yaxes(title_text="")
+                st.plotly_chart(fig_tp, use_container_width=True, config=PLOTLY_CONFIG)
 
         with tab3:
-            top_loss = prod_agg.nsmallest(10, "Profit").sort_values("Profit", ascending=False)
-            fig_tl = px.bar(
-                top_loss,
-                x="Profit",
-                y="Short_Name",
-                orientation="h",
-                color="Category",
-                color_discrete_map=CATEGORY_COLORS,
-                hover_data={"Product Name": True, "Sales": ":,.2f", "Quantity": True, "Short_Name": False},
-                text="Profit",
-            )
-            fig_tl.update_traces(texttemplate="$%{text:,.0f}", textposition="outside", cliponaxis=False)
-            apply_chart_theme(fig_tl, "Top 10 Sản phẩm gây lỗ nặng nhất", height=430, margin=dict(l=20, r=40, t=62, b=45))
-            min_loss = float(top_loss["Profit"].min()) if not top_loss.empty else -100.0
-            fig_tl.update_xaxes(title_text="Lỗ ròng (USD)", tickprefix="$", range=[min(min_loss * 1.22, -10.0), max(0.0, float(top_loss["Profit"].max()) * 1.1)])
-            fig_tl.update_yaxes(title_text="")
-            st.plotly_chart(fig_tl, use_container_width=True, config=PLOTLY_CONFIG)
+            loss_prods = prod_agg[prod_agg["Profit"] < 0]
+            if loss_prods.empty:
+                st.success("✅ Không có sản phẩm nào bị lỗ trong phạm vi bộ lọc hiện tại!")
+            else:
+                top_loss = loss_prods.nsmallest(10, "Profit").sort_values("Profit", ascending=False)
+                fig_tl = px.bar(
+                    top_loss,
+                    x="Profit",
+                    y="Short_Name",
+                    orientation="h",
+                    color="Category",
+                    color_discrete_map=CATEGORY_COLORS,
+                    hover_data={
+                        "Product Name": True,
+                        "Sub-Category": True,
+                        "Sales": ":$,.2f",
+                        "Profit": ":$,.2f",
+                        "Quantity": ":,.0f",
+                        "Short_Name": False,
+                    },
+                    text="Profit",
+                )
+                fig_tl.update_traces(texttemplate="%{text:$,.0f}", textposition="outside", cliponaxis=False)
+                apply_chart_theme(fig_tl, "Top 10 Sản phẩm gây lỗ nặng nhất", height=430, margin=dict(l=20, r=45, t=62, b=45))
+                min_loss = float(top_loss["Profit"].min())
+                fig_tl.update_xaxes(title_text="Lỗ ròng (USD)", tickprefix="$", range=[min(min_loss * 1.24, -10.0), 0.0])
+                fig_tl.update_yaxes(title_text="")
+                st.plotly_chart(fig_tl, use_container_width=True, config=PLOTLY_CONFIG)
 
-    # Row 4: Discount vs Profit Scatter + Pearson r via np.corrcoef()
+    # Row 4: 2 cột st.columns([1.25, 1]) - Scatter Discount vs Profit & Bar 4 Khung Giảm Giá
     with st.container(border=True):
         disc_arr = df_filtered["Discount"].to_numpy(dtype=float)
         prof_arr = df_filtered["Profit"].to_numpy(dtype=float)
         if len(disc_arr) >= 2 and np.std(disc_arr) > 0 and np.std(prof_arr) > 0:
             pearson_r = float(np.corrcoef(disc_arr, prof_arr)[0, 1])
-            corr_badge = f"Pearson r = {pearson_r:.4f} (tương quan âm giữa Giảm giá & Lợi nhuận)"
+            corr_badge = f"Pearson r = {pearson_r:.4f} (tương quan nghịch giữa Giảm giá & Lợi nhuận)"
         else:
             corr_badge = "Không đủ biến thiên dữ liệu để tính hệ số tương quan Pearson."
 
         st.markdown('<p class="section-title">🏷️ Tác động của Mức giảm giá (Discount) đến Lợi nhuận (Profit)</p>', unsafe_allow_html=True)
         st.info(f"📐 **Phân tích NumPy (`np.corrcoef`)**: {corr_badge}")
 
-        plot_sc = df_filtered.copy()
-        plot_sc["Discount_Pct"] = plot_sc["Discount"] * 100.0
-        fig_scatter = px.scatter(
-            plot_sc,
-            x="Discount_Pct",
-            y="Profit",
-            color="Category",
-            hover_data={"Order ID": True, "Sub-Category": True, "Region": True, "Sales": ":,.2f", "Discount_Pct": ":.0f"},
-            opacity=0.62,
-            color_discrete_map=CATEGORY_COLORS,
-        )
-        fig_scatter.update_traces(marker=dict(size=7, line=dict(width=0.4, color="#FFFFFF")))
-        fig_scatter.add_hline(y=0, line_dash="dash", line_color="#0F172A", line_width=1.6)
-        fig_scatter.add_vline(x=20, line_dash="dot", line_color="#EF4444", line_width=1.6)
-        apply_chart_theme(fig_scatter, "Phân tán Mức giảm giá (%) vs. Lợi nhuận từng dòng đơn", height=420)
-        fig_scatter.update_xaxes(title_text="Mức giảm giá (%)", ticksuffix="%", range=[-3, 85])
-        fig_scatter.update_yaxes(title_text="Lợi nhuận (USD)", tickprefix="$")
-        st.plotly_chart(fig_scatter, use_container_width=True, config=PLOTLY_CONFIG)
+        col_sc, col_tier = st.columns([1.25, 1.0], gap="medium")
+
+        with col_sc:
+            plot_sc = df_filtered.copy()
+            plot_sc["Discount_Pct"] = plot_sc["Discount"] * 100.0
+            fig_scatter = px.scatter(
+                plot_sc,
+                x="Discount_Pct",
+                y="Profit",
+                color="Category",
+                hover_data={
+                    "Order ID": True,
+                    "Sub-Category": True,
+                    "Region": True,
+                    "Sales": ":$,.2f",
+                    "Profit": ":$,.2f",
+                    "Discount_Pct": ":.0f",
+                },
+                opacity=0.62,
+                color_discrete_map=CATEGORY_COLORS,
+            )
+            fig_scatter.update_traces(marker=dict(size=7, line=dict(width=0.4, color="#FFFFFF")))
+            fig_scatter.add_hline(y=0, line_dash="dash", line_color="#0F172A", line_width=1.6)
+            fig_scatter.add_vline(
+                x=20,
+                line_dash="dot",
+                line_color="#EF4444",
+                line_width=1.8,
+                annotation_text="Ngưỡng 20%",
+                annotation_position="top right",
+                annotation_font_color="#EF4444",
+            )
+            apply_chart_theme(fig_scatter, "Phân tán Mức giảm giá (%) vs. Lợi nhuận", height=430)
+            fig_scatter.update_xaxes(title_text="Mức giảm giá (%)", ticksuffix="%", range=[-3, 85])
+            fig_scatter.update_yaxes(title_text="Lợi nhuận (USD)", tickprefix="$")
+            st.plotly_chart(fig_scatter, use_container_width=True, config=PLOTLY_CONFIG)
+
+        with col_tier:
+            tier_df = build_discount_tier_summary(df_filtered)
+            bar_colors = []
+            for idx_t, row_t in tier_df.iterrows():
+                val_p = float(row_t["Sum_Profit"])
+                if val_p >= 0:
+                    bar_colors.append("#10B981" if idx_t == 0 else "#2563EB")
+                else:
+                    bar_colors.append("#F59E0B" if idx_t == 2 else "#EF4444")
+
+            bar_labels = [
+                f"{'-' if r['Sum_Profit'] < 0 else ''}${abs(r['Sum_Profit']):,.0f}<br>({r['Loss_Pct']:.1f}% lỗ)"
+                for _, r in tier_df.iterrows()
+            ]
+            fig_tier = go.Figure(
+                data=[
+                    go.Bar(
+                        x=tier_df["Disc_Tier"],
+                        y=tier_df["Sum_Profit"],
+                        marker_color=bar_colors,
+                        text=bar_labels,
+                        textposition="outside",
+                        cliponaxis=False,
+                        customdata=np.stack([tier_df["Lines"], tier_df["Loss_Pct"]], axis=-1),
+                        hovertemplate=(
+                            "<b>%{x}</b><br>"
+                            "Tổng lợi nhuận: <b>%{y:$,.2f}</b><br>"
+                            "Số dòng đơn: <b>%{customdata[0]:,.0f}</b><br>"
+                            "Tỷ lệ dòng lỗ: <b>%{customdata[1]:.1f}%</b><extra></extra>"
+                        ),
+                    )
+                ]
+            )
+            fig_tier.add_hline(y=0, line_color="#0F172A", line_width=1.4)
+            apply_chart_theme(
+                fig_tier,
+                "Tổng Lợi nhuận & Tỷ lệ lỗ theo Khung giảm giá",
+                height=430,
+                legend_top=False,
+                margin=dict(l=55, r=20, t=62, b=58),
+            )
+            max_tp = max(float(tier_df["Sum_Profit"].max()), 100.0)
+            min_tp = min(float(tier_df["Sum_Profit"].min()), 0.0)
+            pad_top = max(max_tp * 0.25, abs(min_tp) * 0.15, 50.0)
+            pad_bot = max(abs(min_tp) * 0.34, max_tp * 0.08) if min_tp < 0 else 0.0
+            fig_tier.update_xaxes(title_text="")
+            fig_tier.update_yaxes(
+                title_text="Tổng Lợi nhuận (USD)",
+                tickprefix="$",
+                range=[min_tp - pad_bot, max_tp + pad_top],
+            )
+            st.plotly_chart(fig_tier, use_container_width=True, config=PLOTLY_CONFIG)
+
+    # Row 5: Auto Executive Insights (ngay trên bảng dữ liệu chi tiết)
+    auto_bullets = generate_auto_insights(df_filtered, prod_agg)
+    bullets_html = "".join(f"<li>{b}</li>" for b in auto_bullets)
+    st.markdown(
+        f"""
+        <div class="insight-box">
+            <p class="section-title" style="margin-bottom:0.15rem">💡 Nhận xét tự động theo bộ lọc (Auto Executive Insights)</p>
+            <ul>{bullets_html}</ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     # Detailed Data Table & Export
     with st.expander("📋 Xem bảng dữ liệu chi tiết & Tải xuống CSV"):
@@ -836,7 +1203,7 @@ def render_overview_mode(df: pd.DataFrame, source_note: str) -> None:
 
 
 # ==============================================================================
-# CHẾ ĐỘ 2: TRUNG TÂM MÔ PHỎNG ĐỘNG (DYNAMIC MODELS - 5 TABS GỒM MÔ HÌNH 3D)
+# CHẾ ĐỘ 2: TRUNG TÂM MÔ PHỎNG ĐỘNG (DYNAMIC MODELS - RENDER ĐƠN LẺ CHỐNG LAG)
 # ==============================================================================
 SPEED_OPTIONS = {
     "🐢 Rất chậm (1.5s/bước)": (1500, 900),
@@ -878,11 +1245,23 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
     anim_df = build_racing_and_bubble_data(df, freq=freq)
     max_cum_sales = float(anim_df["Cumulative_Sales"].max()) if not anim_df.empty else 1.0
 
-    # 1. Animated Racing Bar Chart (48 tháng mượt mà + tùy chỉnh tốc độ)
+    # Tính danh sách ordered_subcats tăng dần theo Cumulative_Sales cho TỪNG kỳ để các thanh vượt mặt nhau chính xác
+    order_by_period: dict[str, list[str]] = {}
+    for period_val, grp in anim_df.groupby("Period", sort=False):
+        ordered_subcats = (
+            grp.sort_values(["Cumulative_Sales", "Sub-Category"], ascending=[True, True])["Sub-Category"]
+            .tolist()
+        )
+        order_by_period[str(period_val)] = ordered_subcats
+
+    first_period = str(anim_df["Period"].iloc[0])
+    initial_order = order_by_period[first_period]
+
+    # 1. Animated Racing Bar Chart
     with st.container(border=True):
         st.markdown('<p class="section-title">🏎️ Đua Top Doanh thu Lũy kế theo Tiểu mục (Sub-Category)</p>', unsafe_allow_html=True)
         st.markdown(
-            f'<p class="section-desc">Đang chia theo <b>{"48 Tháng (2014-01 → 2017-12)" if freq == "M" else "16 Quý (2014Q1 → 2017Q4)"}</b> ở tốc độ <b>{speed_label}</b>. Bấm ▶️ Play để xem các nhóm hàng vượt mặt nhau chậm rãi, dễ theo dõi.</p>',
+            f'<p class="section-desc">Đang chia theo <b>{"48 Tháng (2014-01 → 2017-12)" if freq == "M" else "16 Quý (2014Q1 → 2017Q4)"}</b> ở tốc độ <b>{speed_label}</b>. Bấm ▶️ Play để xem 17 nhóm sản phẩm tráo đổi thứ hạng và vượt mặt nhau theo thời gian thực.</p>',
             unsafe_allow_html=True,
         )
 
@@ -896,11 +1275,15 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
             animation_group="Sub-Category",
             range_x=[0, max_cum_sales * 1.18],
             color_discrete_map=CATEGORY_COLORS,
-            hover_data={"Sales": ":,.2f", "Profit": ":,.2f", "Cumulative_Sales": ":,.2f"},
+            hover_data={
+                "Sales": ":$,.2f",
+                "Profit": ":$,.2f",
+                "Cumulative_Sales": ":$,.2f",
+            },
             text="Cumulative_Sales",
         )
         fig_race.update_traces(
-            texttemplate="$%{x:,.0f}",
+            texttemplate="%{x:$,.0f}",
             textposition="outside",
             cliponaxis=False,
             textfont=dict(size=10.5, color="#0F172A"),
@@ -914,11 +1297,23 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
         )
         fig_race.update_layout(
             bargap=0.22,
-            yaxis=dict(categoryorder="total ascending", title="", fixedrange=True),
+            yaxis=dict(
+                categoryorder="array",
+                categoryarray=initial_order,
+                title="",
+                fixedrange=True,
+            ),
             xaxis=dict(title="Doanh thu lũy kế (USD)", tickprefix="$", fixedrange=True),
         )
         for frame in fig_race.frames:
-            frame.layout.update(yaxis=dict(categoryorder="total ascending"))
+            p_key = str(frame.name)
+            if p_key in order_by_period:
+                frame.layout.update(
+                    yaxis=dict(
+                        categoryorder="array",
+                        categoryarray=order_by_period[p_key],
+                    )
+                )
         if fig_race.layout.updatemenus:
             fig_race.layout.updatemenus[0].y = -0.14
             fig_race.layout.updatemenus[0].buttons[0].args[1]["frame"]["duration"] = frame_ms
@@ -928,7 +1323,7 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
             fig_race.layout.sliders[0].currentvalue = dict(prefix=period_prefix, font=dict(size=13, color="#0F172A"))
         st.plotly_chart(fig_race, use_container_width=True, config=PLOTLY_CONFIG)
 
-    # 2. Animated Bubble Chart (Hans Rosling style - mặc định Lũy kế theo tháng cực mượt)
+    # 2. Animated Bubble Chart (Hans Rosling style)
     with st.container(border=True):
         use_cum = bubble_mode == "Lũy kế (Mượt)"
         x_col = "Cumulative_Sales" if use_cum else "Sales"
@@ -937,7 +1332,7 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
 
         st.markdown('<p class="section-title">🫧 Bong bóng Chuyển động (Hans Rosling): Doanh thu vs. Lợi nhuận</p>', unsafe_allow_html=True)
         st.markdown(
-            '<p class="section-desc">Chế độ <b>Lũy kế</b> giúp bong bóng trượt liên tục không bị nhảy giật: dễ thấy rõ nhóm <b>Tables</b> trôi dần xuống dưới đường đỏ $0 trong khi <b>Phones / Copiers</b> bay lên cao.</p>',
+            '<p class="section-desc">Chế độ <b>Lũy kế</b> giúp bong bóng trượt liên tục không bị nhảy giật: thấy rõ nhóm <b>Tables</b> trôi dần xuống dưới đường đỏ $0 trong khi <b>Phones / Copiers</b> bay lên cao.</p>',
             unsafe_allow_html=True,
         )
 
@@ -959,7 +1354,7 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
             range_x=[-max_x * 0.05, max_x * 1.12],
             range_y=[min_y - pad_y, max_y + pad_y],
             color_discrete_map=CATEGORY_COLORS,
-            hover_data={x_col: ":,.2f", y_col: ":,.2f", s_col: ":,.0f"},
+            hover_data={x_col: ":$,.2f", y_col: ":$,.2f", s_col: ":,.0f"},
         )
         fig_bubble.update_traces(
             marker=dict(line=dict(width=1.4, color="#FFFFFF"), opacity=0.88)
@@ -982,6 +1377,27 @@ def render_tab_animated_charts(df: pd.DataFrame) -> None:
             fig_bubble.layout.sliders[0].y = -0.09
             fig_bubble.layout.sliders[0].currentvalue = dict(prefix=period_prefix, font=dict(size=13, color="#0F172A"))
         st.plotly_chart(fig_bubble, use_container_width=True, config=PLOTLY_CONFIG)
+
+
+def _make_initial_live_state(df_2017: pd.DataFrame, batch_size: int) -> tuple[int, list[dict]]:
+    """Tạo trạng thái khởi đầu gồm 4 nhịp đầu tiên của năm 2017."""
+    total_rows = len(df_2017)
+    init_ticks: list[dict] = []
+    end_idx = 0
+    for tick in range(1, 5):
+        end_idx = min(tick * batch_size, total_rows)
+        s_df = df_2017.iloc[:end_idx]
+        init_ticks.append(
+            {
+                "Tick_Num": tick,
+                "Tick_Date": s_df["Order Date"].iloc[-1].strftime("%Y-%m-%d"),
+                "Cum_Sales": float(s_df["Sales"].sum()),
+                "Cum_Profit": float(s_df["Profit"].sum()),
+            }
+        )
+        if end_idx >= total_rows:
+            break
+    return end_idx, init_ticks
 
 
 def _render_live_snapshot(
@@ -1038,7 +1454,7 @@ def _render_live_snapshot(
             marker=dict(size=5),
             fill="tozeroy",
             fillcolor="rgba(37, 99, 235, 0.08)",
-            hovertemplate="Nhịp %{x} (%{customdata})<br>Doanh thu: <b>$%{y:,.2f}</b><extra></extra>",
+            hovertemplate="Nhịp %{x} (%{customdata})<br>Doanh thu lũy kế: <b>%{y:$,.2f}</b><extra></extra>",
         )
     )
     fig_live.add_trace(
@@ -1050,10 +1466,10 @@ def _render_live_snapshot(
             mode="lines+markers",
             line=dict(color=PALETTE["emerald"], width=2.8),
             marker=dict(size=5),
-            hovertemplate="Nhịp %{x} (%{customdata})<br>Lợi nhuận: <b>$%{y:,.2f}</b><extra></extra>",
+            hovertemplate="Nhịp %{x} (%{customdata})<br>Lợi nhuận lũy kế: <b>%{y:$,.2f}</b><extra></extra>",
         )
     )
-    apply_chart_theme(fig_live, "📡 Luồng Doanh thu & Lợi nhuận Lũy kế Thời gian thực (2017)", height=350, uirevision="live_stream")
+    apply_chart_theme(fig_live, "📡 Luồng Doanh thu & Lợi nhuận Lũy kế Thời gian thực (Trọn năm 2017)", height=350, uirevision="live_stream")
     fig_live.update_layout(hovermode="x unified")
     fig_live.update_xaxes(title_text="Nhịp cập nhật (Tick)", nticks=10)
     fig_live.update_yaxes(title_text="USD", tickprefix="$")
@@ -1077,7 +1493,7 @@ def _render_live_snapshot(
                     "Order Date": recent_loss["Order Date"].dt.strftime("%Y-%m-%d"),
                     "Product Name": recent_loss["Product Name"],
                     "Discount": (recent_loss["Discount"] * 100).map(lambda x: f"{x:.0f}%"),
-                    "Profit": recent_loss["Profit"].map(lambda x: f"${x:,.2f}"),
+                    "Profit": recent_loss["Profit"].map(lambda x: f"-${abs(x):,.2f}" if x < 0 else f"${x:,.2f}"),
                     "Mức Cảnh Báo": np.where(
                         recent_loss["Discount"] > 0.20,
                         "🔴 Vượt trần giảm giá (>20%)",
@@ -1094,27 +1510,44 @@ def render_tab_live_streaming(df: pd.DataFrame) -> None:
         st.warning("Không có dữ liệu năm 2017 để giả lập.")
         return
 
-    if "live_running" not in st.session_state:
-        st.session_state["live_running"] = False
+    total_rows = len(df_2017)
 
     with st.container(border=True):
-        st.markdown('<p class="section-title">🔴 Trung tâm Điều hành Thời gian thực (Live Streaming – Năm 2017)</p>', unsafe_allow_html=True)
-        ctrl1, ctrl2, ctrl3, ctrl4 = st.columns([2.2, 2.2, 1.3, 1.1])
+        st.markdown('<p class="section-title">🔴 Trung tâm Điều hành Thời gian thực (Live Streaming – Trọn 100% Năm 2017)</p>', unsafe_allow_html=True)
+        ctrl1, ctrl2, b1, b2, b3 = st.columns([2.0, 2.0, 1.3, 1.15, 1.05])
         with ctrl1:
-            speed = st.slider("⏱️ Tốc độ phát (giây/nhịp)", min_value=0.2, max_value=2.0, value=0.6, step=0.1)
+            speed = st.slider("⏱️ Tốc độ phát (giây/nhịp)", min_value=0.15, max_value=1.5, value=0.45, step=0.05)
         with ctrl2:
-            batch_size = st.slider("📦 Số dòng đơn mỗi nhịp", min_value=5, max_value=40, value=12, step=1)
-        with ctrl3:
+            batch_size = st.slider("📦 Số dòng đơn mỗi nhịp", min_value=10, max_value=100, value=55, step=5)
+        with b1:
             st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-            start_btn = st.button("▶️ Bắt đầu phát Live", type="primary", use_container_width=True)
-        with ctrl4:
+            play_btn = st.button("▶️ Phát / Tiếp tục", type="primary", use_container_width=True)
+        with b2:
             st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-            stop_btn = st.button("⏹️ Dừng", use_container_width=True)
+            pause_btn = st.button("⏸️ Tạm dừng", use_container_width=True)
+        with b3:
+            st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+            reset_btn = st.button("🔄 Đặt lại", use_container_width=True)
 
-    if start_btn:
-        st.session_state["live_running"] = True
-    if stop_btn:
+    # Khởi tạo trạng thái lưu tiến độ trong session_state
+    if "live_running" not in st.session_state or "live_end_idx" not in st.session_state or "live_history" not in st.session_state:
+        init_idx, init_hist = _make_initial_live_state(df_2017, batch_size)
         st.session_state["live_running"] = False
+        st.session_state["live_end_idx"] = init_idx
+        st.session_state["live_history"] = init_hist
+
+    if reset_btn:
+        init_idx, init_hist = _make_initial_live_state(df_2017, batch_size)
+        st.session_state["live_running"] = False
+        st.session_state["live_end_idx"] = init_idx
+        st.session_state["live_history"] = init_hist
+    elif pause_btn:
+        st.session_state["live_running"] = False
+    elif play_btn:
+        if int(st.session_state["live_end_idx"]) >= total_rows:
+            st.session_state["live_end_idx"] = 0
+            st.session_state["live_history"] = []
+        st.session_state["live_running"] = True
 
     progress_ph = st.empty()
     kpi_ph = st.empty()
@@ -1124,48 +1557,65 @@ def render_tab_live_streaming(df: pd.DataFrame) -> None:
     with st.container(border=True):
         alert_ph = st.empty()
 
-    total_rows = len(df_2017)
-
     if st.session_state["live_running"]:
-        history_ticks: list[dict] = []
-        max_ticks = min(60, int(np.ceil(total_rows / batch_size)))
-        for tick in range(1, max_ticks + 1):
-            end_idx = min(tick * batch_size, total_rows)
-            slice_df = df_2017.iloc[:end_idx]
+        curr_idx = int(st.session_state["live_end_idx"])
+        history_ticks = list(st.session_state["live_history"])
+        tick_num = len(history_ticks)
+        total_est_ticks = tick_num + int(np.ceil(max(total_rows - curr_idx, 0) / batch_size))
+
+        while curr_idx < total_rows:
+            curr_idx = min(curr_idx + batch_size, total_rows)
+            tick_num += 1
+            slice_df = df_2017.iloc[:curr_idx]
             history_ticks.append(
                 {
-                    "Tick_Num": tick,
+                    "Tick_Num": tick_num,
                     "Tick_Date": slice_df["Order Date"].iloc[-1].strftime("%Y-%m-%d"),
                     "Cum_Sales": float(slice_df["Sales"].sum()),
                     "Cum_Profit": float(slice_df["Profit"].sum()),
                 }
             )
+            # Lưu tức thì tiến độ vào session_state để khi bấm Tạm dừng giữ nguyên đúng vị trí này
+            st.session_state["live_end_idx"] = curr_idx
+            st.session_state["live_history"] = list(history_ticks)
+
             progress_ph.progress(
-                end_idx / total_rows,
-                text=f"🔴 ĐANG PHÁT LIVE — Nhịp {tick}/{max_ticks} ({end_idx:,}/{total_rows:,} dòng đơn năm 2017)",
+                curr_idx / total_rows,
+                text=(
+                    f"🔴 ĐANG PHÁT LIVE — Nhịp {tick_num}/{total_est_ticks} "
+                    f"({curr_idx:,}/{total_rows:,} dòng • {curr_idx / total_rows * 100:.1f}% năm 2017)"
+                ),
             )
             _render_live_snapshot(slice_df, history_ticks, kpi_ph, chart_ph, alert_ph, total_rows)
-            time.sleep(speed)
-            if end_idx >= total_rows:
+            if curr_idx >= total_rows:
                 break
+            time.sleep(speed)
+
         st.session_state["live_running"] = False
-        st.success("✅ Hoàn tất phiên phát trực tiếp luồng đơn hàng năm 2017!")
+        progress_ph.success(
+            f"✅ Hoàn tất 100% phiên phát trực tiếp năm 2017 ({total_rows:,}/{total_rows:,} dòng đơn từ tháng 01 đến hết tháng 12)!"
+        )
     else:
-        init_ticks = []
-        for tick in range(1, 5):
-            end_idx = min(tick * batch_size, total_rows)
-            s_df = df_2017.iloc[:end_idx]
-            init_ticks.append(
-                {
-                    "Tick_Num": tick,
-                    "Tick_Date": s_df["Order Date"].iloc[-1].strftime("%Y-%m-%d"),
-                    "Cum_Sales": float(s_df["Sales"].sum()),
-                    "Cum_Profit": float(s_df["Profit"].sum()),
-                }
+        saved_idx = min(max(int(st.session_state["live_end_idx"]), 1), total_rows)
+        saved_hist = list(st.session_state["live_history"])
+        if not saved_hist:
+            saved_idx, saved_hist = _make_initial_live_state(df_2017, batch_size)
+            st.session_state["live_end_idx"] = saved_idx
+            st.session_state["live_history"] = saved_hist
+
+        slice_df = df_2017.iloc[:saved_idx]
+        cur_date = slice_df["Order Date"].iloc[-1].strftime("%Y-%m-%d")
+        if saved_idx >= total_rows:
+            progress_ph.success(
+                f"✅ Đã phát trọn vẹn 100% dữ liệu năm 2017 ({total_rows:,}/{total_rows:,} dòng • đến ngày {cur_date}). "
+                "Nhấn **▶️ Phát / Tiếp tục** để chạy lại từ đầu hoặc **🔄 Đặt lại**."
             )
-        init_slice = df_2017.iloc[: min(4 * batch_size, total_rows)]
-        progress_ph.info("⏸️ Nhấn **▶️ Bắt đầu phát Live** để mô phỏng đơn hàng năm 2017 chảy vào hệ thống theo thời gian thực.")
-        _render_live_snapshot(init_slice, init_ticks, kpi_ph, chart_ph, alert_ph, total_rows)
+        else:
+            progress_ph.info(
+                f"⏸️ Đang dừng tại **{saved_idx:,}/{total_rows:,} dòng ({saved_idx / total_rows * 100:.1f}%)** — "
+                f"Ngày giao dịch hiện tại: **{cur_date}**. Nhấn **▶️ Phát / Tiếp tục** để chạy tiếp hoặc **🔄 Đặt lại**."
+            )
+        _render_live_snapshot(slice_df, saved_hist, kpi_ph, chart_ph, alert_ph, total_rows)
 
 
 def render_tab_us_map(df: pd.DataFrame) -> None:
@@ -1215,7 +1665,12 @@ def render_tab_us_map(df: pd.DataFrame) -> None:
             locationmode="USA-states",
             color=color_col,
             hover_name="State",
-            hover_data={"State_Code": True, sales_col: ":,.2f", color_col: ":,.2f", "Orders": True},
+            hover_data={
+                "State_Code": True,
+                sales_col: ":$,.2f",
+                color_col: ":$,.2f",
+                "Orders": ":,.0f",
+            },
             scope="usa",
             animation_frame="Period",
             color_continuous_scale="RdYlGn",
@@ -1238,6 +1693,7 @@ def render_tab_us_map(df: pd.DataFrame) -> None:
                 title="LN Lũy kế ($)" if use_cum else "Lợi nhuận ($)",
                 thickness=14,
                 len=0.78,
+                tickprefix="$",
             ),
             hoverlabel=dict(bgcolor="#0F172A", font=dict(color="#FFFFFF", family="Inter, Arial, sans-serif")),
         )
@@ -1275,199 +1731,38 @@ def render_tab_us_map(df: pd.DataFrame) -> None:
             )
 
 
-def render_tab_3d_models(df: pd.DataFrame) -> None:
-    """Tab 5: Mô hình Không gian 3D Tương tác (3D Scatter + Mặt phẳng hòa vốn Z=0 & 3D Surface Terrain)."""
-    # 1. Không gian 3D: Discount × Sales × Profit + Mặt phẳng hòa vốn Z = 0
-    with st.container(border=True):
-        st.markdown('<p class="section-title">🧊 Mô hình 3D #1: Không gian Đa chiều Giảm giá × Doanh thu × Lợi nhuận</p>', unsafe_allow_html=True)
-        st.markdown(
-            '<p class="section-desc">Kéo chuột để xoay 360°, cuộn chuột để phóng to/thu nhỏ. Mặt phẳng xám bán trong suốt là <b>mốc hòa vốn Z = $0</b> — mọi điểm nằm dưới mặt phẳng đều đang lỗ vốn.</p>',
-            unsafe_allow_html=True,
-        )
-
-        c3d_1, c3d_2 = st.columns([1.4, 1.4])
-        with c3d_1:
-            view_level = st.radio(
-                "Cấp độ điểm 3D",
-                ["Theo Sản phẩm (1.862 điểm – Mượt 60fps)", "Theo Đơn hàng năm 2017 (3.312 dòng)"],
-                horizontal=True,
-                key="scatter3d_level",
-            )
-        with c3d_2:
-            color_by = st.radio(
-                "Tô màu theo",
-                ["Category", "Status", "Region"],
-                horizontal=True,
-                key="scatter3d_color",
-            )
-
-        if "Sản phẩm" in view_level:
-            df3d = (
-                df.groupby(["Product ID", "Product Name", "Category", "Sub-Category"], as_index=False)
-                .agg(
-                    Sales=("Sales", "sum"),
-                    Profit=("Profit", "sum"),
-                    Discount=("Discount", "mean"),
-                    Quantity=("Quantity", "sum"),
-                    Region=("Region", lambda s: s.mode().iloc[0] if not s.mode().empty else "West"),
-                )
-            )
-            df3d["Status"] = np.where(df3d["Profit"] < 0, "Bị lỗ", "Có lãi")
-            hover_col = "Product Name"
-        else:
-            df3d = df[df["Year"] == 2017].copy()
-            hover_col = "Product Name"
-
-        df3d["Discount_Pct"] = df3d["Discount"] * 100.0
-        color_map = (
-            CATEGORY_COLORS
-            if color_by == "Category"
-            else ({"Có lãi": "#10B981", "Bị lỗ": "#EF4444"} if color_by == "Status" else None)
-        )
-
-        fig_3d = px.scatter_3d(
-            df3d,
-            x="Discount_Pct",
-            y="Sales",
-            z="Profit",
-            color=color_by,
-            size="Quantity",
-            size_max=22,
-            hover_name=hover_col,
-            hover_data={"Sub-Category": True, "Discount_Pct": ":.1f", "Sales": ":,.2f", "Profit": ":,.2f"},
-            color_discrete_map=color_map,
-            opacity=0.82,
-        )
-
-        # Thêm mặt phẳng hòa vốn 3D (Z = 0) để thấy rõ các điểm đâm xuyên xuống vùng lỗ
-        gx = np.linspace(0, max(float(df3d["Discount_Pct"].max()), 80.0), 10)
-        gy = np.linspace(0, float(df3d["Sales"].max()), 10)
-        GX, GY = np.meshgrid(gx, gy)
-        GZ = np.zeros_like(GX)
-        fig_3d.add_trace(
-            go.Surface(
-                x=GX,
-                y=GY,
-                z=GZ,
-                showscale=False,
-                opacity=0.22,
-                colorscale=[[0, "#94A3B8"], [1, "#94A3B8"]],
-                name="Mặt phẳng hòa vốn ($0)",
-                hoverinfo="skip",
-            )
-        )
-
-        fig_3d.update_layout(
-            height=620,
-            uirevision="3d_scatter_view",
-            paper_bgcolor="rgba(0,0,0,0)",
-            margin=dict(l=0, r=0, t=20, b=10),
-            legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1.0, title_text=""),
-            scene=dict(
-                xaxis=dict(title="Giảm giá (%)", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                yaxis=dict(title="Doanh thu (USD)", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                zaxis=dict(title="Lợi nhuận (USD)", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                camera=dict(eye=dict(x=1.55, y=-1.55, z=0.95)),
-            ),
-        )
-        st.plotly_chart(fig_3d, use_container_width=True, config=PLOTLY_CONFIG)
-
-    # 2. Bề mặt Địa hình 3D (3D Surface Terrain)
-    with st.container(border=True):
-        st.markdown('<p class="section-title">🏔️ Mô hình 3D #2: Bề mặt Địa hình Kinh doanh (3D Surface Terrain)</p>', unsafe_allow_html=True)
-        surf_choice = st.radio(
-            "Chọn bề mặt địa hình 3D:",
-            [
-                "🏔️ Địa hình Mùa vụ (Năm × Tháng × Doanh thu)",
-                "🌋 Vực thẳm Chiết khấu (Khu vực × Khung giảm giá × Lợi nhuận TB)",
-            ],
-            horizontal=True,
-            key="surf3d_choice",
-        )
-
-        if "Mùa vụ" in surf_choice:
-            piv = pd.pivot_table(df, values="Sales", index="Year", columns="Month", aggfunc="sum", fill_value=0.0)
-            piv = piv.reindex(index=sorted(df["Year"].unique()), columns=list(range(1, 13)), fill_value=0.0)
-            fig_surf = go.Figure(
-                data=[
-                    go.Surface(
-                        z=piv.to_numpy(dtype=float),
-                        x=[f"Tháng {m}" for m in piv.columns],
-                        y=[str(y) for y in piv.index],
-                        colorscale="Viridis",
-                        contours=dict(
-                            z=dict(show=True, usecolormap=True, highlightcolor="#FFFFFF", project_z=True)
-                        ),
-                        colorbar=dict(title="Doanh thu ($)", thickness=14, len=0.75),
-                    )
-                ]
-            )
-            fig_surf.update_layout(
-                height=580,
-                uirevision="3d_surf_season",
-                paper_bgcolor="rgba(0,0,0,0)",
-                margin=dict(l=0, r=0, t=20, b=10),
-                scene=dict(
-                    xaxis=dict(title="Tháng trong năm", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                    yaxis=dict(title="Năm", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                    zaxis=dict(title="Doanh thu (USD)", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                    camera=dict(eye=dict(x=1.45, y=-1.65, z=1.05)),
-                ),
-            )
-            st.caption("💡 Xoay địa hình để thấy dãy núi cao vút vào **Tháng 9 – Tháng 11 – Tháng 12** dâng cao dần từ 2014 lên đỉnh 2017.")
-        else:
-            tmp = df.copy()
-            tmp["Disc_Bin"] = pd.cut(
-                tmp["Discount"],
-                bins=[-0.01, 0.0, 0.1, 0.2, 0.3, 0.5, 1.0],
-                labels=["0%", "1–10%", "11–20%", "21–30%", "31–50%", ">50%"],
-            )
-            piv = pd.pivot_table(
-                tmp, values="Profit", index="Region", columns="Disc_Bin", aggfunc="mean", fill_value=0.0, observed=False
-            )
-            fig_surf = go.Figure(
-                data=[
-                    go.Surface(
-                        z=piv.to_numpy(dtype=float),
-                        x=[str(c) for c in piv.columns],
-                        y=piv.index.tolist(),
-                        colorscale="RdYlGn",
-                        cmid=0,
-                        contours=dict(
-                            z=dict(show=True, usecolormap=True, project_z=True)
-                        ),
-                        colorbar=dict(title="LN TB ($)", thickness=14, len=0.75),
-                    )
-                ]
-            )
-            fig_surf.update_layout(
-                height=580,
-                uirevision="3d_surf_disc",
-                paper_bgcolor="rgba(0,0,0,0)",
-                margin=dict(l=0, r=0, t=20, b=10),
-                scene=dict(
-                    xaxis=dict(title="Khung giảm giá", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                    yaxis=dict(title="Khu vực", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                    zaxis=dict(title="Lợi nhuận TB / dòng ($)", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
-                    camera=dict(eye=dict(x=1.55, y=-1.55, z=1.0)),
-                ),
-            )
-            st.caption("💡 Quan sát bề mặt đổ dốc dựng đứng từ **vùng xanh (0–20%)** rơi thẳng xuống **vực đỏ sâu âm** khi chiết khấu vượt 20%.")
-
-        st.plotly_chart(fig_surf, use_container_width=True, config=PLOTLY_CONFIG)
-
-
 def render_tab_monte_carlo(df: pd.DataFrame) -> None:
+    if "mc_seed" not in st.session_state:
+        st.session_state["mc_seed"] = 42
+
+    def _reroll_seed() -> None:
+        st.session_state["mc_seed"] = int(st.session_state.get("mc_seed", 42)) + 1
+
     with st.container(border=True):
-        st.markdown('<p class="section-title">🎲 Mô phỏng Rủi ro Động Monte Carlo cho Năm 2018 (100% NumPy Vectorized)</p>', unsafe_allow_html=True)
-        c_s1, c_s2, c_s3, c_s4 = st.columns(4)
+        top_mc1, top_mc2 = st.columns([3.8, 1.2])
+        with top_mc1:
+            st.markdown('<p class="section-title">🎲 Mô phỏng Rủi ro Động Monte Carlo 2018 (Chuẩn Mùa vụ & Tăng trưởng)</p>', unsafe_allow_html=True)
+            st.markdown(
+                '<p class="section-desc">Phân bổ tỷ trọng mùa vụ 12 tháng trên nền thực tế năm 2017 ($93,439), thể hiện rõ cú bứt tốc lợi nhuận vào Quý 4.</p>',
+                unsafe_allow_html=True,
+            )
+        with top_mc2:
+            st.button(
+                f"🎲 Chạy lại ngẫu nhiên (Seed #{st.session_state['mc_seed']})",
+                on_click=_reroll_seed,
+                use_container_width=True,
+            )
+
+        c_s1, c_s2, c_s3, c_s4, c_s5 = st.columns(5)
         with c_s1:
             n_sims = st.slider("Số kịch bản mô phỏng", min_value=200, max_value=2000, value=1000, step=100)
         with c_s2:
-            volatility = st.slider("Độ biến động thị trường (x)", min_value=0.5, max_value=2.0, value=1.0, step=0.1)
+            growth_pct = st.slider("📈 Tăng trưởng kỳ vọng 2018 (%)", min_value=-10, max_value=30, value=14, step=1)
         with c_s3:
-            target_profit = st.slider("Mục tiêu Lợi nhuận 2018 ($)", min_value=20_000, max_value=250_000, value=100_000, step=5_000)
+            volatility = st.slider("Độ biến động thị trường (x)", min_value=0.5, max_value=2.0, value=1.0, step=0.1)
         with c_s4:
+            target_profit = st.slider("Mục tiêu Lợi nhuận 2018 ($)", min_value=20_000, max_value=250_000, value=100_000, step=5_000)
+        with c_s5:
             policy_boost = st.slider("Áp trần giảm giá (+Biên LN %)", min_value=0, max_value=30, value=0, step=1)
 
     t0 = time.perf_counter()
@@ -1476,14 +1771,16 @@ def render_tab_monte_carlo(df: pd.DataFrame) -> None:
         n_sims=n_sims,
         volatility=volatility,
         target_profit=float(target_profit),
+        growth_pct=float(growth_pct),
         policy_boost_pct=float(policy_boost),
+        seed=int(st.session_state["mc_seed"]),
     )
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     st.caption(
-        f"⚡ NumPy mô phỏng {n_sims:,} kịch bản × 12 tháng trong **{elapsed_ms:.2f} ms** | "
-        f"Lịch sử 2014–2017: Mean = **${res['hist_mean']:,.0f}/tháng**, Std = **${res['hist_std']:,.0f}/tháng** | "
-        f"Sau chính sách: Mean = **${res['adj_mean']:,.0f}/tháng**, Std = **${res['adj_std']:,.0f}/tháng**."
+        f"⚡ NumPy `default_rng({st.session_state['mc_seed']})` mô phỏng {n_sims:,} kịch bản × 12 tháng trong **{elapsed_ms:.2f} ms** | "
+        f"Nền thực tế 2017: **${res['base_2017_annual']:,.0f}** (tăng trưởng thực 2016→2017: +14.24%) | "
+        f"Kỳ vọng 2018 sau điều chỉnh: **${res['expected_2018_annual']:,.0f}/năm**."
     )
 
     p5_end = float(res["p5"][-1])
@@ -1542,6 +1839,7 @@ def render_tab_monte_carlo(df: pd.DataFrame) -> None:
                     mode="lines",
                     line=dict(color=PALETTE["emerald"], width=1.8, dash="dot"),
                     name="P95 (Tốt nhất)",
+                    hovertemplate="P95: <b>%{y:$,.0f}</b><extra></extra>",
                 )
             )
             fig_fan.add_trace(
@@ -1553,6 +1851,7 @@ def render_tab_monte_carlo(df: pd.DataFrame) -> None:
                     fill="tonexty",
                     fillcolor="rgba(16, 185, 129, 0.14)",
                     name="P5 – P95 (Dải 90%)",
+                    hovertemplate="P5: <b>%{y:$,.0f}</b><extra></extra>",
                 )
             )
             fig_fan.add_trace(
@@ -1563,10 +1862,11 @@ def render_tab_monte_carlo(df: pd.DataFrame) -> None:
                     line=dict(color=PALETTE["navy"], width=3.4),
                     marker=dict(size=6),
                     name="P50 (Trung vị)",
+                    hovertemplate="P50: <b>%{y:$,.0f}</b><extra></extra>",
                 )
             )
             fig_fan.add_hline(y=target_profit, line_dash="dash", line_color=PALETTE["rose"], line_width=2)
-            apply_chart_theme(fig_fan, "🌀 Biểu đồ Quạt (Fan Chart): Dự báo Lợi nhuận 2018", height=430, uirevision="mc_fan")
+            apply_chart_theme(fig_fan, "🌀 Biểu đồ Quạt (Fan Chart): Lợi nhuận Lũy kế Mùa vụ 2018", height=430, uirevision="mc_fan")
             fig_fan.update_layout(hovermode="x unified")
             fig_fan.update_xaxes(title_text="")
             fig_fan.update_yaxes(title_text="Lợi nhuận lũy kế (USD)", tickprefix="$")
@@ -1580,6 +1880,9 @@ def render_tab_monte_carlo(df: pd.DataFrame) -> None:
                 color_discrete_sequence=[PALETTE["primary"]],
                 opacity=0.84,
             )
+            fig_hist.update_traces(
+                hovertemplate="Lợi nhuận cuối năm: <b>%{x:$,.0f}</b><br>Số kịch bản: <b>%{y}</b><extra></extra>"
+            )
             fig_hist.add_vline(x=target_profit, line_dash="dash", line_color=PALETTE["rose"], line_width=2.4)
             fig_hist.add_vline(x=p50_end, line_dash="dot", line_color=PALETTE["emerald"], line_width=2.2)
             apply_chart_theme(fig_hist, "📊 Phân phối Lợi nhuận Cuối 2018", height=430, legend_top=False, uirevision="mc_hist")
@@ -1588,32 +1891,215 @@ def render_tab_monte_carlo(df: pd.DataFrame) -> None:
             st.plotly_chart(fig_hist, use_container_width=True, config=PLOTLY_CONFIG)
 
 
+def render_tab_3d_models(df: pd.DataFrame) -> None:
+    """Mô hình 5: Không gian 3D Tương tác (Cached 3D Scatter + Mặt phẳng Z=0 & 3D Surface Terrain chuẩn NaN)."""
+    # 1. Không gian 3D: Discount × Sales × Profit + Mặt phẳng hòa vốn Z = 0
+    with st.container(border=True):
+        st.markdown('<p class="section-title">🧊 Mô hình 3D #1: Không gian Đa chiều Giảm giá × Doanh thu × Lợi nhuận</p>', unsafe_allow_html=True)
+        st.markdown(
+            '<p class="section-desc">Kéo chuột để xoay 360°, cuộn chuột để phóng to/thu nhỏ. Mặt phẳng xám bán trong suốt là <b>mốc hòa vốn Z = $0</b> — mọi điểm nằm dưới mặt phẳng đều đang lỗ vốn.</p>',
+            unsafe_allow_html=True,
+        )
+
+        c3d_1, c3d_2 = st.columns([1.4, 1.4])
+        with c3d_1:
+            view_level = st.radio(
+                "Cấp độ điểm 3D",
+                ["Theo Sản phẩm (1.862 điểm – Mượt 60fps)", "Theo Đơn hàng năm 2017 (3.312 dòng)"],
+                horizontal=True,
+                key="scatter3d_level",
+            )
+        with c3d_2:
+            color_by = st.radio(
+                "Tô màu theo",
+                ["Category", "Status", "Region"],
+                horizontal=True,
+                key="scatter3d_color",
+            )
+
+        is_product_view = "Sản phẩm" in view_level
+        if is_product_view:
+            df3d = build_3d_product_data(df)
+            x_axis_label = "Giảm giá TB (%)"
+        else:
+            df3d = df[df["Year"] == 2017].copy()
+            df3d["Discount_Pct"] = df3d["Discount"] * 100.0
+            x_axis_label = "Giảm giá (%)"
+
+        color_map = (
+            CATEGORY_COLORS
+            if color_by == "Category"
+            else ({"Có lãi": "#10B981", "Bị lỗ": "#EF4444"} if color_by == "Status" else None)
+        )
+
+        fig_3d = px.scatter_3d(
+            df3d,
+            x="Discount_Pct",
+            y="Sales",
+            z="Profit",
+            color=color_by,
+            size="Quantity",
+            size_max=22,
+            hover_name="Product Name",
+            hover_data={
+                "Sub-Category": True,
+                "Discount_Pct": ":.1f",
+                "Sales": ":$,.2f",
+                "Profit": ":$,.2f",
+            },
+            color_discrete_map=color_map,
+            opacity=0.82,
+        )
+
+        # Thêm mặt phẳng hòa vốn 3D (Z = 0)
+        gx = np.linspace(0, max(float(df3d["Discount_Pct"].max()), 80.0), 10)
+        gy = np.linspace(0, float(df3d["Sales"].max()), 10)
+        GX, GY = np.meshgrid(gx, gy)
+        GZ = np.zeros_like(GX)
+        fig_3d.add_trace(
+            go.Surface(
+                x=GX,
+                y=GY,
+                z=GZ,
+                showscale=False,
+                opacity=0.22,
+                colorscale=[[0, "#94A3B8"], [1, "#94A3B8"]],
+                name="Mặt phẳng hòa vốn ($0)",
+                hoverinfo="skip",
+            )
+        )
+
+        fig_3d.update_layout(
+            height=620,
+            uirevision=f"3d_scatter_{is_product_view}",
+            paper_bgcolor="rgba(0,0,0,0)",
+            margin=dict(l=0, r=0, t=20, b=10),
+            legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1.0, title_text=""),
+            scene=dict(
+                xaxis=dict(title=x_axis_label, ticksuffix="%", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                yaxis=dict(title="Doanh thu (USD)", tickprefix="$", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                zaxis=dict(title="Lợi nhuận (USD)", tickprefix="$", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                camera=dict(eye=dict(x=1.55, y=-1.55, z=0.95)),
+            ),
+        )
+        st.plotly_chart(fig_3d, use_container_width=True, config=PLOTLY_CONFIG)
+
+    # 2. Bề mặt Địa hình 3D (3D Surface Terrain)
+    with st.container(border=True):
+        st.markdown('<p class="section-title">🏔️ Mô hình 3D #2: Bề mặt Địa hình Kinh doanh (3D Surface Terrain)</p>', unsafe_allow_html=True)
+        surf_choice = st.radio(
+            "Chọn bề mặt địa hình 3D:",
+            [
+                "🏔️ Địa hình Mùa vụ (Năm × Tháng × Doanh thu)",
+                "🌋 Vực thẳm Chiết khấu (Khu vực × Khung giảm giá × Lợi nhuận TB)",
+            ],
+            horizontal=True,
+            key="surf3d_choice",
+        )
+
+        if "Mùa vụ" in surf_choice:
+            piv = pd.pivot_table(df, values="Sales", index="Year", columns="Month", aggfunc="sum", fill_value=0.0)
+            piv = piv.reindex(index=sorted(df["Year"].unique()), columns=list(range(1, 13)), fill_value=0.0)
+            fig_surf = go.Figure(
+                data=[
+                    go.Surface(
+                        z=piv.to_numpy(dtype=float),
+                        x=[f"Tháng {m}" for m in piv.columns],
+                        y=[str(y) for y in piv.index],
+                        colorscale="Viridis",
+                        contours=dict(
+                            z=dict(show=True, usecolormap=True, highlightcolor="#FFFFFF", project_z=True)
+                        ),
+                        colorbar=dict(title="Doanh thu ($)", thickness=14, len=0.75, tickprefix="$"),
+                        hovertemplate="<b>%{y} – %{x}</b><br>Doanh thu: <b>%{z:$,.2f}</b><extra></extra>",
+                    )
+                ]
+            )
+            fig_surf.update_layout(
+                height=580,
+                uirevision="3d_surf_season",
+                paper_bgcolor="rgba(0,0,0,0)",
+                margin=dict(l=0, r=0, t=20, b=10),
+                scene=dict(
+                    xaxis=dict(title="Tháng trong năm", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                    yaxis=dict(title="Năm", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                    zaxis=dict(title="Doanh thu (USD)", tickprefix="$", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                    camera=dict(eye=dict(x=1.45, y=-1.65, z=1.05)),
+                ),
+            )
+            st.caption("💡 Xoay địa hình để thấy dãy núi cao vút vào **Tháng 9 – Tháng 11 – Tháng 12** dâng cao dần từ 2014 lên đỉnh 2017.")
+        else:
+            piv = build_3d_discount_surface_pivot(df)
+            fig_surf = go.Figure(
+                data=[
+                    go.Surface(
+                        z=piv.to_numpy(dtype=float),
+                        x=[str(c) for c in piv.columns],
+                        y=piv.index.tolist(),
+                        colorscale="RdYlGn",
+                        cmid=0,
+                        connectgaps=False,
+                        contours=dict(
+                            z=dict(show=True, usecolormap=True, project_z=True)
+                        ),
+                        colorbar=dict(title="LN TB ($)", thickness=14, len=0.75, tickprefix="$"),
+                        hovertemplate="Khu vực: <b>%{y}</b><br>Khung giảm giá: <b>%{x}</b><br>Lợi nhuận TB: <b>%{z:$,.2f}</b><extra></extra>",
+                    )
+                ]
+            )
+            fig_surf.update_layout(
+                height=580,
+                uirevision="3d_surf_disc",
+                paper_bgcolor="rgba(0,0,0,0)",
+                margin=dict(l=0, r=0, t=20, b=10),
+                scene=dict(
+                    xaxis=dict(title="Khung giảm giá", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                    yaxis=dict(title="Khu vực", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                    zaxis=dict(title="Lợi nhuận TB / dòng ($)", tickprefix="$", backgroundcolor="#F8FAFC", gridcolor="#CBD5E1"),
+                    camera=dict(eye=dict(x=1.55, y=-1.55, z=1.0)),
+                ),
+            )
+            st.caption(
+                "💡 Quan sát bề mặt đổ dốc dựng đứng từ **vùng xanh (0–20%)** rơi thẳng xuống **vực đỏ sâu âm** khi chiết khấu vượt 20%. "
+                "*(Lưu ý: Các vùng khuyết trên bề mặt là do khu vực **South** và **West** thực tế không áp dụng khung giảm giá **1–10%** và **21–30%**, được giữ nguyên `NaN` để không tạo mốc $0 giả.)*"
+            )
+
+        st.plotly_chart(fig_surf, use_container_width=True, config=PLOTLY_CONFIG)
+
+
 def render_dynamic_models_mode(df: pd.DataFrame, source_note: str) -> None:
     st.sidebar.markdown("### ⚡ Trung tâm Mô phỏng Động")
     st.sidebar.caption(f"Nguồn: `{source_note}`")
     st.sidebar.info(
-        "Sử dụng trực tiếp toàn bộ tập dữ liệu Superstore (9.994 dòng, 2014–2017) "
-        "với trục thời gian mịn 48 Tháng, tùy chỉnh tốc độ phát và 5 mô hình động gồm cả Không gian 3D tương tác."
+        "Chế độ hiệu năng cao: Chỉ dựng (render) duy nhất mô hình đang được chọn trên thanh Pill, "
+        "loại bỏ hoàn toàn độ trễ trên Streamlit Cloud."
     )
 
-    t1, t2, t3, t4, t5 = st.tabs(
-        [
-            "🏁 Đua Top & Bong bóng (48 Tháng)",
-            "🔴 Live Streaming 2017",
-            "🗺️ Bản đồ Lợi nhuận Mỹ",
-            "🎲 Monte Carlo 2018",
-            "🧊 Mô hình 3D Tương tác",
-        ]
+    model_options = [
+        "🏁 Đua Top & Bong bóng (48 Tháng)",
+        "🔴 Live Streaming 2017",
+        "🗺️ Bản đồ Lợi nhuận Mỹ",
+        "🎲 Monte Carlo 2018",
+        "🧊 Mô hình 3D Tương tác",
+    ]
+    selected_model = st.radio(
+        "Chọn mô hình động:",
+        model_options,
+        horizontal=True,
+        label_visibility="collapsed",
+        key="dynamic_model_selector",
     )
-    with t1:
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+
+    if selected_model == model_options[0]:
         render_tab_animated_charts(df)
-    with t2:
+    elif selected_model == model_options[1]:
         render_tab_live_streaming(df)
-    with t3:
+    elif selected_model == model_options[2]:
         render_tab_us_map(df)
-    with t4:
+    elif selected_model == model_options[3]:
         render_tab_monte_carlo(df)
-    with t5:
+    else:
         render_tab_3d_models(df)
 
 
@@ -1648,6 +2134,7 @@ def main() -> None:
         ["📊 Phân tích Tổng quan", "⚡ Trung tâm Mô phỏng Động (Dynamic Models)"],
         horizontal=True,
         label_visibility="collapsed",
+        key="top_mode_selector",
     )
     st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
 
